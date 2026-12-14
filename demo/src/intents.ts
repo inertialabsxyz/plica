@@ -41,7 +41,7 @@ let domainCache: { name: string; version: string; chainId: number; verifyingCont
 export async function domain() {
   if (!domainCache) {
     const verifyingContract = (await l2.readContract({ address: D.BOOK, abi: abi.BOOK, functionName: 'l1Executor' })) as Address
-    domainCache = { name: 'EEZ Settlement', version: '1', chainId: cfg.l1ChainId, verifyingContract }
+    domainCache = { name: 'Plica', version: '1', chainId: cfg.l1ChainId, verifyingContract }
   }
   return domainCache
 }
