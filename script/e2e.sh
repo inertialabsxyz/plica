@@ -124,7 +124,7 @@ sign_intent() {
         ]
       },
       primaryType: "Intent",
-      domain: {name:"EEZ Settlement", version:"1", chainId:$chainId, verifyingContract:$verifying},
+      domain: {name:"Plica", version:"1", chainId:$chainId, verifyingContract:$verifying},
       message: {
         account:$account, sellToken:$sell, buyToken:$buy,
         sellAmount:$amount, limit:$limit, deadline:$deadline, nonce:$nonce

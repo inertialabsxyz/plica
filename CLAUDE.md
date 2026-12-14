@@ -1,4 +1,4 @@
-# eez-settlement
+# plica
 
 Verifiable batch settlement: intents and a sealed-bid solver auction on an L2, liquidity sourced on
 L1 inside a single cross-chain dispatch. Users keep custody throughout; the auction is recomputable
@@ -14,7 +14,7 @@ These conventions take precedence over `~/.claude/CLAUDE.md` where they conflict
 implementations of all five contracts, and `src/` is those appendices extracted verbatim.
 
 The invariant coverage matrix and the planning documents live separately, in the private repository
-`github.com/inertialabsxyz/eez-settlement-planning`. The spec does not — it is here, because
+`github.com/inertialabsxyz/plica-planning`. The spec does not — it is here, because
 roughly 180 `§N` and `I<n>` citations across `src/`, `test/`, `script/` and `demo/` point at it.
 
 **If code and spec disagree, that is a defect in one of them — not a thing to work around.** Decide

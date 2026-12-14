@@ -1,4 +1,4 @@
-# eez-settlement
+# plica
 
 Verifiable batch settlement: intents and a sealed-bid solver auction on an L2, liquidity sourced on
 L1 inside a single cross-chain dispatch. Users keep custody throughout; the auction is recomputable

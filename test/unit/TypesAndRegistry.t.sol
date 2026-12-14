@@ -50,9 +50,7 @@ contract TypesAndRegistryTest is SettlementFixture {
     /// calling the library under test.
     function _handBuiltDomain(uint256 chainId, address verifyingContract) internal pure returns (bytes32) {
         return keccak256(
-            abi.encode(
-                DOMAIN_TYPEHASH, keccak256(bytes("EEZ Settlement")), keccak256(bytes("1")), chainId, verifyingContract
-            )
+            abi.encode(DOMAIN_TYPEHASH, keccak256(bytes("Plica")), keccak256(bytes("1")), chainId, verifyingContract)
         );
     }
 
@@ -60,7 +58,7 @@ contract TypesAndRegistryTest is SettlementFixture {
     // 1. SettlementEIP712 — domain separator (§5.3)
     // ------------------------------------------------------------------
 
-    /// §5.3: the domain is `("EEZ Settlement", "1", l1ChainId, executor)`.
+    /// §5.3: the domain is `("Plica", "1", l1ChainId, executor)`.
     function testDomainSeparatorMatchesHandConstructedDomain() public view {
         assertEq(
             book.domainSeparator(),

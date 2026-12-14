@@ -75,7 +75,7 @@ struct SignedIntent {
 /// Those two must agree exactly, so neither computes its own — a divergence here
 /// would be silent on L2 and fatal on L1.
 library SettlementEIP712 {
-    string internal constant NAME = "EEZ Settlement";
+    string internal constant NAME = "Plica";
     string internal constant VERSION = "1";
 
     bytes32 internal constant INTENT_TYPEHASH = keccak256(

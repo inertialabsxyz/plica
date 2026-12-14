@@ -19,7 +19,7 @@ export KURTOSIS_ENCLAVE=eez-dev
 bash testing/kurtosis/start.sh "$PWD/testing/kurtosis/ci-args.yaml"
 
 # 2. the protocol and the venues
-cd ../eez-settlement
+cd ../plica
 npm install && bash script/install-l1.sh && bash script/install-l2.sh
 
 # 3. the actors

@@ -1,5 +1,5 @@
 {
-  "name": "eez-settlement-demo",
+  "name": "plica-demo",
   "private": true,
   "type": "module",
   "description": "Demo-only. A swarm of users and competing solvers against a live EEZ devnet. Not covered by `forge test`; see demo/README.md.",
