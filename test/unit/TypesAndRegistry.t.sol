@@ -50,9 +50,7 @@ contract TypesAndRegistryTest is SettlementFixture {
     /// calling the library under test.
     function _handBuiltDomain(uint256 chainId, address verifyingContract) internal pure returns (bytes32) {
         return keccak256(
-            abi.encode(
-                DOMAIN_TYPEHASH, keccak256(bytes("Plica")), keccak256(bytes("1")), chainId, verifyingContract
-            )
+            abi.encode(DOMAIN_TYPEHASH, keccak256(bytes("Plica")), keccak256(bytes("1")), chainId, verifyingContract)
         );
     }
 
