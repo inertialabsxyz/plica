@@ -30,7 +30,7 @@ Call the `Agent` tool with a prompt that includes:
 Agent({
   description: "Requirements review: <feature name>",
   prompt: """
-You are a review agent for eez-settlement. Your job is to verify a completed
+You are a review agent for plica. Your job is to verify a completed
 implementation against its source requirements, fix any gaps, and commit the fixes.
 
 ## What was implemented

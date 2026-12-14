@@ -8,7 +8,7 @@ designed for.
 ```sh
 cd eez-rollup0 && bash testing/kurtosis/start.sh testing/kurtosis/ci-args.yaml
 
-cd eez-settlement
+cd plica
 npm install                   # prebuilt Uniswap V2 artefacts, devnet-only
 bash script/install-l1.sh     # tokens, Uniswap venue, Executor (+Relayer)
 bash script/install-l2.sh     # TokenRegistry, Book, both cross-chain proxies
