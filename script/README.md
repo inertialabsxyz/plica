@@ -5,8 +5,12 @@ cross-chain dispatch, a real Uniswap V2 pool. `forge test` proves the invariants
 against a mocked bridge; this proves the protocol runs on the bridge it was
 designed for.
 
+Last validated against `eez-association/eez-rollup0` at `8e8937f2` (core protocol
+`143d87e`). Pin that commit rather than tracking `main`, which moves daily.
+
 ```sh
-cd eez-rollup0 && bash testing/kurtosis/start.sh testing/kurtosis/ci-args.yaml
+cd eez-rollup0 && git checkout 8e8937f2 && git submodule update --init --recursive
+KURTOSIS_ENCLAVE=eez-dev bash testing/kurtosis/start.sh testing/kurtosis/ci-args.yaml
 
 cd plica
 npm install                   # prebuilt Uniswap V2 artefacts, devnet-only
