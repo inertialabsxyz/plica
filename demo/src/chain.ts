@@ -38,17 +38,18 @@ async function rpc(url: string, method: string, params: unknown[]): Promise<any>
   return json.result
 }
 
-/// The cross-chain front keeps its own nonce reservations, invisible to
-/// `eth_getTransactionCount` on the plain L2 RPC, and a cross-chain transaction
-/// reserves TWO of them. Reading the nonce from the RPC yields a value the front
-/// rejects as an underpriced replacement.
+/// Read the nonce from the front. On earlier EEZ the front reserved two nonces
+/// per cross-chain transaction, invisibly to the plain L2 RPC. On eez-rollup0
+/// 8e8937f2 a cross-chain transaction consumes one and the two endpoints agree;
+/// the front is kept as the source because it stays right if they diverge.
 export async function frontNonce(who: Address): Promise<number> {
   return Number(await rpc(cfg.l2Front, 'eth_getTransactionCount', [who, 'pending']))
 }
 
-/// `cast gas-price` returns single-digit wei on this L2, and a tip of 1 wei
-/// leaves an effective priority of zero once base fee is subtracted -- the front
-/// accepts such a transaction and then quietly drops it. Bid far above the pool.
+/// `cast gas-price` returns single-digit wei on this L2. On earlier EEZ a tip of
+/// 1 wei -- an effective priority of zero after base fee -- was accepted by the
+/// front and then quietly dropped; on 8e8937f2 it lands. Bidding far above the
+/// pool is kept as margin.
 async function gasPrice(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }> {
   const suggested = await l2.getGasPrice()
   const max = suggested * 4n > 10n ** 9n ? suggested * 4n : 10n ** 9n
@@ -59,8 +60,8 @@ async function gasPrice(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas:
 ///
 /// Gas cannot be estimated -- the L1 leg is unsimulatable from here -- so the
 /// limit is explicit. This is the only path a settlement reveal may take; the
-/// plain L2 RPC would land it in an ordinary live block where the L1 proxy
-/// rejects it with `ExecutionNotInCurrentBlock`.
+/// plain L2 RPC would land it in an ordinary live block where EEZL2 reverts it
+/// with `ExecutionNotInCurrentBlock()`.
 export async function sendToFront(
   account: any,
   to: Address,

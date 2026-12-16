@@ -179,11 +179,12 @@ be accepted, return a hash, change L2 state and then unwind on both chains. The
 front's nonce advances ahead of L1 being readable, so it is a "no longer in
 flight" signal and nothing stronger.
 
-**One cross-chain reveal per solver at a time.** The front reserves *two* nonces
-per cross-chain transaction and does not advance them until the call has settled
-on both chains. A solver that wins two auctions and reveals both at once reads
-the same nonce twice; the second comes back `replacement underpriced`, which
-reads exactly like a reverted reveal even though it was never sent.
+**One cross-chain reveal per solver at a time.** A held cross-chain transaction
+does not count towards the pending nonce until it has been composed (observed on
+eez-rollup0 `8e8937f2`, where each consumes one nonce; earlier EEZ reserved two).
+A solver that wins two auctions and reveals both at once reads the same nonce
+twice, and the second collides with the first, which reads exactly like a
+reverted reveal even though it was never sent.
 
 **Scan intents incrementally.** Intents are append-only and their terms never
 change, so re-reading every log from block 0 each round is pure waste — and it

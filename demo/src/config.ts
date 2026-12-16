@@ -41,7 +41,7 @@ export const cfg = {
   l1Rpc: env.L1_RPC,
   l2Rpc: env.L2_RPC,
   /// Outbound L2->L1 raw transactions only. A reveal sent to `l2Rpc` lands in an
-  /// ordinary live block, where the L1 proxy rejects it.
+  /// ordinary live block, where EEZL2 reverts it.
   l2Front: env.L2_FRONT,
   l1ChainId: Number(env.L1_CHAIN_ID),
   l2ChainId: Number(env.L2_CHAIN_ID),

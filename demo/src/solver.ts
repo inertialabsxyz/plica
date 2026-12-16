@@ -74,11 +74,11 @@ export class Solver {
   private bidOn = new Set<string>()
   /// One cross-chain reveal in flight at a time, per solver.
   ///
-  /// The front reserves *two* nonces per cross-chain transaction and does not
-  /// advance them until the call has settled on both chains. A solver that wins
-  /// two auctions and reveals both at once reads the same nonce twice and the
-  /// front rejects the second as `replacement underpriced` -- which then reads
-  /// like the reveal reverted, when it was never sent.
+  /// A held cross-chain transaction does not count towards the pending nonce,
+  /// on the front or the RPC, until it has been composed. A solver that wins two
+  /// auctions and reveals both at once reads the same nonce twice, and the
+  /// second collides with the first -- which then reads like the reveal
+  /// reverted, when it was never sent.
   private revealChain: Promise<unknown> = Promise.resolve()
   bids = 0
   reveals = 0
@@ -280,10 +280,11 @@ export class Solver {
     }
 
     // Hold the queue only until the send is no longer in flight, not until the
-    // auction settles. The front reserves two nonces per cross-chain call and
-    // does not advance them until it has resolved on both chains, so the nonce
-    // moving is exactly when the next reveal may safely read one. Waiting for
-    // settlement instead is what built the backlog.
+    // auction settles. A held reveal does not advance the pending nonce until
+    // it has been composed, so the nonce moving is exactly when the next reveal
+    // may safely read one. Waiting for settlement instead is what built the
+    // backlog. A reveal the composer evicts never moves it; the deadline below
+    // is what releases the queue then.
     const deadline = Date.now() + 90_000
     for (;;) {
       await sleep(3000)
