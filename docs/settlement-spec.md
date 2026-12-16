@@ -1,27 +1,24 @@
 # Verifiable batch settlement — protocol specification
 
-Status: **target design. Nothing in this document is implemented.**
+Status: **design of record, under review.** §13 lists what is still open.
 
-> This specifies the system to be **built**, not the system that exists. Every contract, type,
-> storage layout, invariant and parameter below is a proposal under review. The code in
-> `src/settlement/` is an earlier prototype that satisfies almost none of it — different storage
-> layouts, no signature verification, no auction phases, a weaker solvency invariant. Do not read
-> this document as a description of running code, and do not read `src/settlement/` expecting to find
-> it.
+> `src/` is Appendices A–E, extracted; A, B and D differ from it in formatting only. If the code and
+> this document disagree, one of them is wrong. The earlier prototype this header used to point at is
+> not in this repository. The planning documents and the invariant coverage matrix live in the private
+> `plica-planning` repository.
 >
 > The prose is written in the present indicative because that is how specifications read. It is not a
 > claim that anything is built.
 
 **Where to look for what:**
 
-| Question | Document |
+| Question | Where |
 |---|---|
-| What should be built? | **This document** |
-| What exists today, and how does it behave? | `settlement-flow-current.md` |
-| What is the gap, and in what order is it closed? | `settlement-implementation.md` |
-| What will the flows look like once built? | `settlement-flow-target.md` |
-| Why was custody abandoned? | `settlement-design.md` *(superseded, history only)* |
+| What should be built, and why? | **This document** |
+| The contracts | `src/` — Appendices A–E, extracted |
 | The shared types and EIP-712 definition | **Appendix C**, extracted to `src/SettlementTypes.sol` |
+| Does it run on a real EEZ bridge? | `script/README.md` |
+| Invariant coverage, planning | `plica-planning` (private) |
 
 This document is self-contained. It describes the system as designed, not how it got here.
 
