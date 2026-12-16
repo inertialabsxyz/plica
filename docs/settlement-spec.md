@@ -640,10 +640,60 @@ that cost is unmeasured. **It is measured before it is built** — and the doubl
 measurement more urgent than it was, since anchoring cost scales with exactly the bytes that just
 grew.
 
-Cross-chain dispatch is roughly 61.5k and flat regardless of L1 work, so the L1 leg is not billed into
-the L2 transaction. **That figure is provisional**: every reading came from an execution that later
-rolled back, because the harness stored `gasleft()`-derived values, which never commit on EEZ. See
-`eez-gotchas.md`.
+**Cross-chain dispatch, measured** on eez-rollup0 `8e8937f2` (core protocol `143d87e`), from the
+call traces of committed transactions (`debug_traceTransaction` on the mined L2 reveal and on the L1
+`postBatch` that executed it), not from `gasleft()`. An earlier ~61.5k figure was provisional because
+every reading came from an execution that later rolled back.
+
+| | Gas, measured |
+|---|---|
+| L2: `Book` → `Executor`'s proxy → `EEZL2`, 2-trade payload (1,252 B) | **67,738** |
+| L2: same frame, 1 trade + 2 interactions (1,508 B) | **70,043** |
+| L2: same frame, fitted over 16 / 64 / 128 trades | **~60,800 + ~3,450 per trade** |
+| L1: EEZ execution entry + proxy `executeOnBehalf`, around `settle`, 2 trades | **29,070** |
+| L1: the same, 1 trade + 2 interactions | **29,330** |
+
+The L2 frame does not depend on L1 work, so the L1 leg is still not billed into the L2 transaction.
+But it is **not flat in payload size**: it scales at roughly 9 gas per payload byte, which is 384 B
+per trade. The L1 leg runs with `callGas` 0, which means uncapped. This deployment's node rejects any
+non-zero `callGas` on an outbound call.
+
+**Batch-size ceiling, estimated.** Two transactions must fit under EIP-7825's per-transaction cap of
+16,777,216, which upstream `7d7da432` (#202) enforces at the cross-chain front and in the composer:
+
+- the L2 reveal, by its declared gas;
+- the L1 `postBatch` that executes `settle`, which the poster submits with exactly that limit and
+  shares with every other entry in the same Sync slot.
+
+Measured on the devnet with coincidence-of-wants batches of 16, 64 and 128 trades. All three
+settled, and each figure is the gas a committed transaction used:
+
+| Trades | L2 reveal | L1 `settle` | L1 `postBatch` |
+|---|---|---|---|
+| 16 | 662,652 | 532,779 | 814,012 |
+| 64 | 2,284,592 | 1,824,646 | 2,588,803 |
+| 64 + one interaction | 2,291,681 | 1,866,274 | 2,638,245 |
+| 128 | 4,475,662 | 3,557,343 | 5,023,361 |
+
+Those batches reuse two accounts, so their L1 per-trade cost (~27,000) is a warm-account floor. The
+ceilings below replace it with the per-trade `settle` figures measured above for distinct accounts.
+Everything else in the `postBatch` adds ~9,400 per trade: the payload appears roughly three times
+in its calldata, at 1,184 B per trade. The fit is quadratic through the three points: per-trade
+cost rises slightly with batch size, from memory expansion.
+
+| Binding transaction | Ceiling, estimated |
+|---|---|
+| L2 reveal | ~470 trades |
+| L1 `postBatch`, returning users | **~275 trades** |
+| L1 `postBatch`, each user's first trade | ~215 trades |
+| L1 `postBatch`, users new to the buy token | **~175 trades** |
+
+L1 binds. One interaction costs 7,089 on L2 and 49,442 in the `postBatch` (a zero `approve`), which
+moves either ceiling by less than one trade; a real route costs more. These are ceilings for a
+settlement that has its `postBatch` to itself. Other cross-chain traffic in the same Sync slot lowers
+them, and nothing in `Book` bounds the trade count. A batch above the L2 ceiling is evicted at the
+front. One above the L1 ceiling cannot be executed. Neither is reverted by plica. The harness
+declares 8,000,000 gas for a reveal, which by itself caps it at ~229 trades.
 
 ## 12. Parameters and governance
 
