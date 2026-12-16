@@ -107,6 +107,35 @@ attacker could present as that proxy — a flaw in address derivation, a compose
 they would call `settle` with a payload of their choosing. Per-intent signatures make that
 unexploitable: the attacker cannot forge a user's signature over terms the user did not sign.
 
+**Two concrete ways the bridge can take liveness away.** Current EEZ (`eez-association/eez-rollup0`
+at `8e8937f2`, core protocol `143d87e`) gives the bridge's operators two levers over settlement.
+Neither moves funds:
+
+- **An upgrade that moves the proxy address.** The reference deployment puts EEZ and EEZL2 behind
+  upgradeable proxies, and "each ProxyAdmin owner can replace its implementation and immutable
+  configuration independently" (`eez-core-protocol/docs/INTEGRATION_BOUNDARIES.md`, "Deployment and
+  proof domains"). Cross-chain proxy addresses are CREATE2 over `PROXY_INIT_CODE_HASH`
+  (`EEZBase.computeCrossChainProxyAddress`). That hash is an immutable of the implementation, and
+  compiler settings and source metadata change it, "including comment-only changes under IPFS
+  metadata". An upgrade that changes it moves `Book`'s L1 proxy. L1 then dispatches `settle` from
+  the new address, which `Executor` rejects with `NotProxy`. Because `setL2Caller` is one-shot,
+  every settlement after that fails. Upstream asks each deployment to "retain an
+  address-continuity policy across upgrades"; nothing in plica can enforce one. See §13, item 9.
+- **The gas the L1 call receives.** `CrossChainProxy.executeOnBehalf(destination, callGas, data)`
+  forwards to `Executor.settle` with at most `callGas`, taken from the execution entry; zero means
+  uncapped. plica does not choose that value.
+  - When EEZL2's `USE_GAS_LEFT` is set — upstream's "intended production mode" — it is the gas left
+    when EEZL2 hashes the outbound call, bound into the call hash.
+  - When it is unset, as in the reference devnet genesis, it is zero.
+
+  If the cap is below what `settle` needs, `settle` either does not run (`EEZBase._hasEnoughCallGas`)
+  or runs out of gas, and the batch fails.
+
+I9 is why neither lever becomes theft. Every pull still needs the user's own signature over the
+exact terms, whoever calls `settle` and with however much gas. I11 still holds on any path that
+returns. Both are failures of liveness, so the bridge row's verdict stands. But the first is
+**permanent** for a deployed `Executor`, and recovering from it costs every user (§13, item 9).
+
 **On what the signature adds.** The intent is already authenticated — `submitIntent` is a transaction
 signed by the user's key, and `msg.sender` on L2 is the user. EIP-712 does not add authentication; it
 adds **portability of that authentication across the chain boundary.** L1 cannot read L2 storage and
