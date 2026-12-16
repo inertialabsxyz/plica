@@ -18,13 +18,15 @@
 #          through a real Uniswap V2 pool inside the settlement. This is the
 #          "liquidity sourced on L1 inside a single dispatch" claim, and it is
 #          the case that exercises `_interact` and the residue sweep (I17).
-#   unwind a settlement L1 must reject, dispatched anyway. The payload passes
-#          every L2 check -- `Book` discarded the signature at submission and
-#          never looks at one again -- and dies in `Executor._verifyAndPull`
-#          (I9). Asserts that nothing moved on either chain: the auction is
-#          still unsettled, the intent still `Live`, the nonce unspent, every
-#          balance where it started. This is §4's compromised-L2 claim and
-#          §13.4's missing half.
+#   unwind a settlement L1 must reject. The payload passes every L2 check --
+#          `Book` discarded the signature at submission and never looks at one
+#          again -- and dies in `Executor._verifyAndPull` (I9). Asserts that
+#          nothing moved on either chain (the auction still unsettled, the
+#          intent still `Live`, the nonce unspent, every balance where it
+#          started), and then the cause: L1 rejects the payload with
+#          `BadSignature(0)`. On eez-rollup0 8e8937f2 the composer evicts the
+#          reveal before dispatch, so the post-dispatch unwind §13.4 asks about
+#          is not observed here; §13.4 is open.
 #
 # Everything here asserts on the EFFECT, never on the exit code of a send. §13.4
 # records that the previous harness did the opposite and passed vacuously; on
@@ -37,7 +39,7 @@ set -a; source script/dev.env; set +a
 source script/lib.sh
 set -a; source "$DEPLOYMENTS"; set +a
 
-require_env USDC WETH EXECUTOR RELAYER REGISTRY BOOK EXECUTOR_PROXY WINDFALL
+require_env USDC WETH EXECUTOR RELAYER REGISTRY BOOK EXECUTOR_PROXY BOOK_PROXY WINDFALL
 
 WHICH="${1:-all}"
 
@@ -194,6 +196,7 @@ run_auction() {
     hash=$(xsend "$SOLVER_KEY" "$SOLVER" "$BOOK" "$calldata" 8000000) \
         || { fail "$label: the front rejected the reveal"; return 1; }
     info "reveal dispatched: $hash"
+    LAST_REVEAL="$hash"
 
     # The front's nonce advancing means only that the send is no longer in
     # flight -- it moves on the front's own reservation schedule, ahead of the L1
@@ -450,9 +453,9 @@ phase_unwind() {
     # `Book` cannot catch it: it verified a signature at submission and then
     # discarded it (§5.1), and `_validateAndScore` never looks at signatures at
     # all -- it checks the trade against stored intent state, which matches.
-    # So L2 accepts the reveal and dispatches. The only thing standing between
-    # this payload and alice's tokens is `Executor._verifyAndPull` re-deriving
-    # the digest on L1 (I9).
+    # The only thing standing between this payload and alice's tokens is
+    # `Executor._verifyAndPull` re-deriving the digest on L1 (I9). Where that
+    # rejection surfaces depends on the stack -- see "Phase 3 cause" below.
     sig_wrong=$(sign_intent "$ALICE_KEY" "$ALICE" "$USDC" "$WETH" 999000000000000000000 "$limit" "$dl" 2)
     info "solver substitutes a signature over 999 USDC for the 1,000 USDC trade"
 
@@ -482,9 +485,9 @@ phase_unwind() {
     expect_eq "alice nonce 2 NOT consumed on L1 (I9 rejected the pull)" \
         "$(nonce_used_on_l1 "$ALICE" 2)" "false"
 
-    # §9: the whole settlement lands or none of it does. Every L2 write in
-    # `revealAndExecute` -- the `settled` flag and the FILLED state -- unwinds
-    # with the L1 revert.
+    # §9: the whole settlement lands or none of it does. Neither L2 write in
+    # `revealAndExecute` -- the `settled` flag and the FILLED state -- may
+    # survive the L1 rejection.
     expect_eq "auction $auction is still unsettled on L2" "$(auction_settled "$auction")" "false"
     expect_eq "intent $id_a is still LIVE on L2, not FILLED" "$(intent_state "$id_a")" "1"
 
@@ -500,6 +503,30 @@ phase_unwind() {
     # is what makes the failure cost the solver their gas and nobody else
     # anything (§7.2).
     note "intent $id_a remains available to any solver -- the failed reveal cost only the solver's gas"
+
+    step "Phase 3 cause -- why nothing moved"
+
+    # Every assertion above also holds if the reveal never ran for some
+    # unrelated reason -- a dropped send, a gas limit, a nonce clash. So prove
+    # the cause: replay the exact `settle` call Book dispatches, from Book's own
+    # L1 proxy, and require it to fail on I9 and nothing else.
+    local settle_cd revert
+    settle_cd=$(cast calldata \
+        'settle((address[],uint256[],(address,uint8,uint8,uint128,uint128,uint40,uint64)[],(address,bytes)[]),bytes[])' \
+        "([$USDC,$WETH],[$PRICE_SCALE,2100000000000000000000],[($ALICE,0,1,$sell,$limit,$dl,2)],[])" "[$sig_wrong]")
+    revert=$(cast call --from "$BOOK_PROXY" "$EXECUTOR" "$settle_cd" --rpc-url "$L1_RPC" 2>&1 \
+        | grep -o 'data: "0x[0-9a-f]*"' | grep -o '0x[0-9a-f]*' || true)
+    expect_eq "L1 rejects the dispatched payload with BadSignature(0) (I9)" \
+        "$revert" "$(cast sig 'BadSignature(uint256)')$(cast abi-encode 'f(uint256)' 0 | cut -c3-)"
+
+    # How the rejection surfaced. On eez-rollup0 8e8937f2 the composer
+    # simulates the L1 leg, sees it revert, and evicts the reveal before any
+    # block includes it -- so L2 never records it at all, and there is nothing
+    # to unwind. That is an honest composer's courtesy, not a protocol
+    # guarantee, which is why §13.4 is open. If this assertion starts failing,
+    # the stack has begun dispatching reverting legs: re-read §13.4.
+    expect_eq "the reveal was never mined on L2 (evicted before dispatch, §13.4)" \
+        "$(cast rpc eth_getTransactionReceipt "$LAST_REVEAL" --rpc-url "$L2_RPC")" "null"
 }
 
 # ---------------------------------------------------------------------------
