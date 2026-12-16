@@ -229,7 +229,7 @@ run_auction() {
     fi
 
     if [ "$settled" != "true" ]; then
-        note "auction $id is not settled (L2 now $(l2_now), T_R $t_r)"
+        fail "$label: auction $id is not settled (L2 now $(l2_now), T_R $t_r)"
         return 1
     fi
     pass "$label: auction $id settled on L2"
@@ -250,23 +250,6 @@ run_auction() {
     # atomicity claim failing: §9 says the whole settlement lands on L1 or none
     # of it does, and every L2 write unwinds with it.
     fail "$label: auction $id is settled on L2 but L1 never consumed the nonce -- the two chains disagree"
-    return 1
-}
-
-# The first outbound call through a freshly created cross-chain proxy executes,
-# appears on L2, and then rolls back on both chains -- no revert, no error. A
-# retry is the documented remedy, and it retroactively settles the first
-# attempt. The intents are untouched by a rolled-back reveal (their state is
-# still LIVE and their L2 nonces were consumed by `submitIntent`, which is an
-# ordinary L2 transaction), so a retry re-commits the same payload against a
-# fresh auction.
-settle_with_retry() {
-    local label="$1" attempts="${2:-3}" i
-    for i in $(seq 1 "$attempts"); do
-        [ "$i" -gt 1 ] && note "attempt $i of $attempts (the first call through a new proxy rolls back silently)"
-        if run_auction "$label" exact; then return 0; fi
-    done
-    fail "$label: no settlement after $attempts attempts"
     return 1
 }
 
@@ -308,7 +291,7 @@ phase_cow() {
     SALT=0x0000000000000000000000000000000000000000000000000000000000000001
     WITNESS_ACCOUNT="$ALICE"; WITNESS_NONCE=0
 
-    settle_with_retry "cow" 3 || return 1
+    run_auction "cow" exact || return 1
 
     step "Phase 1 effects"
     expect_eq "intent $id_a is FILLED on L2" "$(intent_state "$id_a")" "2"
@@ -388,7 +371,7 @@ phase_route() {
     SALT=0x0000000000000000000000000000000000000000000000000000000000000002
     WITNESS_ACCOUNT="$ALICE"; WITNESS_NONCE=1
 
-    settle_with_retry "route" 3 || return 1
+    run_auction "route" exact || return 1
 
     step "Phase 2 effects"
     expect_eq "intent $id_a is FILLED on L2" "$(intent_state "$id_a")" "2"
@@ -473,8 +456,6 @@ phase_unwind() {
     unset CALL_TARGETS CALL_DATAS
     SALT=0x0000000000000000000000000000000000000000000000000000000000000003
 
-    # No retry: a rejection is the expected outcome, so retrying would only
-    # spend three commit windows re-confirming it.
     auction=$(cast call "$BOOK" 'liveAuction()(uint256)' --rpc-url "$L2_RPC" | awk '{print $1}')
     run_auction "unwind" exact unwind || return 1
     auction="$LAST_AUCTION"

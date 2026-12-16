@@ -153,11 +153,16 @@ in-flight sign. `run_auction` waits for a fact only the L1 half can produce, the
 nonce its pull consumed, before asserting anything; on the `unwind` path it
 asserts on the receipt and the L1 revert reason instead.
 
-**The first outbound call through a fresh proxy can roll back silently**, and a
-later call retroactively settles it. `settle_with_retry` re-commits the same
-payload against a fresh auction; a rolled-back reveal leaves the intents `LIVE`,
-because `submitIntent` is an ordinary L2 transaction that does not unwind with
-the dispatch.
+**The first outbound call through a fresh proxy no longer rolls back.** On
+earlier EEZ it could execute, appear on L2, and then silently roll back on both
+chains, and `e2e.sh` carried a `settle_with_retry` wrapper for it. On `8e8937f2`
+it did not happen once in five full runs, three on one fresh enclave and two on
+another. Each run deployed a new `Book` and `Executor`, so every `cow` reveal was
+the first call through a new proxy, and no retry fired in any of the 15 phases.
+The wrapper is gone. If a reveal does not settle, `run_auction` now fails at once
+rather than spending three more commit windows. Upstream `344589cf` (#255), which
+stops valid cross-chain transactions being evicted after a dropped bundle, is the
+likely fix, but that is not established.
 
 **Shell arithmetic is 64-bit.** An 18-decimal 2,000-token leg is 2e21 and `$(( ))`
 wraps it into a plausible wrong number — the first run expected a balance of
