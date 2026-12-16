@@ -10,7 +10,8 @@ Last validated against `eez-association/eez-rollup0` at `8e8937f2` (core protoco
 
 ```sh
 cd eez-rollup0 && git checkout 8e8937f2 && git submodule update --init --recursive
-KURTOSIS_ENCLAVE=eez-dev bash testing/kurtosis/start.sh testing/kurtosis/ci-args.yaml
+sed 's/enable_explorers: true/enable_explorers: false/' testing/kurtosis/ci-args.yaml > /tmp/eez-dev-args.yaml
+KURTOSIS_ENCLAVE=eez-dev bash testing/kurtosis/start.sh /tmp/eez-dev-args.yaml
 
 cd plica
 npm install                   # prebuilt Uniswap V2 artefacts, devnet-only
@@ -18,6 +19,17 @@ bash script/install-l1.sh     # tokens, Uniswap venue, Executor (+Relayer)
 bash script/install-l2.sh     # TokenRegistry, Book, both cross-chain proxies
 bash script/e2e.sh all        # cow | route | unwind | all
 ```
+
+The explorers are off because, with the default `ci-args.yaml`, startup fails at
+its last step: Blockscout's `smart-contract-verifier:latest` cannot parse a Vyper
+version string (`0.5.0b1`) and never opens its port. Every EEZ service is up by
+then, so the harness would run, but `start.sh` exits non-zero.
+
+Before trusting any failure, check that the L2 safe head is advancing (`cast block
+safe --field number --rpc-url $L2_RPC`). On `8e8937f2` the L1 block builder,
+rbuilder, still dies with `InconsistentProofs` after a couple of hours. After that
+every L1 block is empty, the safe head freezes, and every settlement fails in a
+way that looks like plica's fault. The only fix is a fresh enclave.
 
 Addresses land in `script/deployments.env`, which is generated and gitignored.
 Each installer is a fresh deployment, not an upgrade: `Executor.setL2Caller` is
