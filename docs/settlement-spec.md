@@ -655,8 +655,10 @@ every reading came from an execution that later rolled back.
 
 The L2 frame does not depend on L1 work, so the L1 leg is still not billed into the L2 transaction.
 But it is **not flat in payload size**: it scales at roughly 9 gas per payload byte, which is 384 B
-per trade. The L1 leg runs with `callGas` 0, which means uncapped. This deployment's node rejects any
-non-zero `callGas` on an outbound call.
+per trade. On this devnet the L1 call into `settle` ran uncapped: the entry's `L2ToL1Call.gas` was 0,
+and the proxy forwarded all available gas. That cap is composer-supplied and separate from the
+`callGas` folded into the L2-side call hash, which this deployment's node requires to be 0
+(`USE_GAS_LEFT` off).
 
 **Batch-size ceiling, estimated.** Two transactions must fit under EIP-7825's per-transaction cap of
 16,777,216, which upstream `7d7da432` (#202) enforces at the cross-chain front and in the composer:
