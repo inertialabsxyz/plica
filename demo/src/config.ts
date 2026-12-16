@@ -11,7 +11,7 @@ import type { Address } from 'viem'
 const REPO = new URL('../..', import.meta.url).pathname
 
 function sourced(): Record<string, string> {
-  const out = execFileSync('bash', ['-c', 'set -a; source script/dev.env; set +a; env'], {
+  const out = execFileSync('bash', ['-c', 'set -a; source script/dev.env || exit 1; set +a; env'], {
     cwd: REPO,
     encoding: 'utf8',
   })
