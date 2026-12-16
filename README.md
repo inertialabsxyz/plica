@@ -170,11 +170,11 @@ One more worth knowing before reading the code:
   requirement is undecided; making it one turns the rule into a reference-price oracle and needs its
   own security review.
 
-§13.4 — whether a *failing* L1 leg unwinds the L2 writes — is **closed**. `script/e2e.sh unwind`
-dispatches a settlement carrying a signature over different terms than the trade it accompanies. L2
-cannot detect that and accepts it; L1 re-derives the digest, rejects it (I9), and every L2 write
-unwinds with it. Observed on a live devnet: auction unsettled, intent still `Live`, nonce unspent,
-every balance untouched.
+§13.4 — whether a *failing* L1 leg unwinds the L2 writes — is **open** again. `script/e2e.sh unwind`
+reveals a settlement carrying a signature over different terms than the trade it accompanies. L2
+cannot detect that; L1 re-derives the digest and rejects it (I9). On an earlier EEZ, L2 dispatched it
+and every L2 write was observed to unwind. On eez-rollup0 `8e8937f2` the composer evicts the reveal
+before dispatch, so nothing moves on either chain, but the post-dispatch unwind is no longer observed.
 
 ## Licence
 
