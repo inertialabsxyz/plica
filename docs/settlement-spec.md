@@ -119,14 +119,16 @@ Neither moves funds:
   every settlement after that fails. Upstream asks each deployment to "retain an
   address-continuity policy across upgrades"; nothing in plica can enforce one. See §13, item 9.
 - **The gas the L1 call receives.** `CrossChainProxy.executeOnBehalf(destination, callGas, data)`
-  forwards to `Executor.settle` with at most `callGas`, taken from the execution entry; zero means
-  uncapped. plica does not choose that value.
-  - When EEZL2's `USE_GAS_LEFT` is set — upstream's "intended production mode" — it is the gas left
-    when EEZL2 hashes the outbound call, bound into the call hash.
-  - When it is unset, as in the reference devnet genesis, it is zero.
+  forwards to `Executor.settle` with at most `callGas`; zero means uncapped. `callGas` is the `gas`
+  field of the `L2ToL1Call` in the execution entry the composer supplies and the proof binds. plica
+  does not choose it, and no contract derives it: EEZL2's `USE_GAS_LEFT` sets only the gas folded
+  into the L2-side call hash, and copying that into the L1 cap "is a builder/node forwarding policy,
+  not an automatic runtime transfer or contract invariant"
+  (`eez-core-protocol/docs/CORE_PROTOCOL_SPEC.md`).
 
-  If the cap is below what `settle` needs, `settle` either does not run (`EEZBase._hasEnoughCallGas`)
-  or runs out of gas, and the batch fails.
+  If the cap is below what `settle` needs, `settle` runs out of gas and reverts. If the L1
+  transaction carries too little gas to honour the cap, EEZ does not dispatch `settle` at all
+  (`EEZBase._hasEnoughCallGas`). Either way the batch fails.
 
 I9 is why neither lever becomes theft. Every pull still needs the user's own signature over the
 exact terms, whoever calls `settle` and with however much gas. I11 still holds on any path that
