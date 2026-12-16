@@ -97,8 +97,8 @@ only the tests demonstrate that.
 ### Against a live devnet
 
 Everything below needs a running EEZ network. That comes from
-**[eez-rollup0](https://github.com/inertialabsxyz/eez-rollup0)**, whose
-[`testing/kurtosis/README.md`](https://github.com/inertialabsxyz/eez-rollup0/blob/main/testing/kurtosis/README.md)
+**[eez-rollup0](https://github.com/eez-association/eez-rollup0)**, whose
+[`testing/kurtosis/README.md`](https://github.com/eez-association/eez-rollup0/blob/8e8937f2/testing/kurtosis/README.md)
 is the authoritative guide — it covers the topology, the funded development accounts, the block
 explorers, generating cross-chain traffic, and capturing diagnostics. Read it rather than relying on
 the summary here.
@@ -108,11 +108,14 @@ The short version. You need Docker, the [Kurtosis CLI](https://docs.kurtosis.com
 (`jq`, `curl`, `openssl`, GNU `timeout`). Then, from an `eez-rollup0` checkout:
 
 ```sh
+git checkout 8e8937f2            # the commit the harness was last validated on
 git submodule update --init --recursive eez-core-protocol
 kurtosis engine start
 
 export KURTOSIS_ENCLAVE=eez-dev
-export KURTOSIS_ARGS_FILE="$PWD/testing/kurtosis/ci-args.yaml"
+# Explorers off: on 8e8937f2 Blockscout's verifier fails at startup (script/README.md).
+sed 's/enable_explorers: true/enable_explorers: false/' testing/kurtosis/ci-args.yaml > /tmp/eez-dev-args.yaml
+export KURTOSIS_ARGS_FILE=/tmp/eez-dev-args.yaml
 bash testing/kurtosis/start.sh "$KURTOSIS_ARGS_FILE"
 ```
 
