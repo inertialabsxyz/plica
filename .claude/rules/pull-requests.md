@@ -7,10 +7,10 @@ There is no separate pre-PR gate — `forge test` is the whole gate. CI
 (`.github/workflows/test.yml`) additionally runs `forge fmt --check` and `forge build --sizes` on
 every push, so run both locally before pushing rather than discovering them red on the PR.
 
-`forge fmt --check` does not pass repo-wide today (see `.claude/rules/testing.md`), so CI is red on
-formatting independently of any branch. Check the files your branch touched — `forge fmt --check
-<paths>` — and say in the PR body that the repo-wide failure is pre-existing. Do not reformat `src/`
-to go green without reformatting the matching spec appendices in the same commit.
+`forge fmt --check` passes repo-wide on `main`, so a formatting failure on your branch is your own.
+A `src/` change must also be written into its spec appendix in the same commit. Appendices A, B and D
+already differ from `src/` in formatting (see `.claude/rules/testing.md`). That drift is pre-existing:
+say so in the PR body if a reviewer may trip over it, and don't fix it on a feature branch.
 
 - **Target:** always `main`
 - **State:** always open as **draft**

@@ -21,16 +21,19 @@ demonstrated nothing.
 `forge fmt --check` is described as advisory in `CLAUDE.md`, but `.github/workflows/test.yml` runs it
 as a blocking step before build and test. Treat it as blocking.
 
-It does not currently pass: `src/Book.sol`, `src/Executor.sol`, `src/Relayer.sol`,
-`src/SettlementTypes.sol`, `test/Properties.t.sol` and `test/Smoke.t.sol` all differ from `forge fmt`
-output, so CI is red on `main` for formatting alone. **Do not fix this by running `forge fmt` across
-`src/`** — `src/` is Appendices A–E extracted verbatim, and reformatting it silently desyncs code
-from the design of record. Reformatting `src/` means reformatting the appendices in the same commit,
-which is a decision to take deliberately, not a side effect of an edit.
+It passes repo-wide on `main`, and a branch must keep it passing.
 
-For that reason the `PostToolUse` hook in `.claude/settings.json` only *checks* the file you edited
-and prints a note; it never rewrites. Format `test/` freely; for `src/`, format and mirror into the
-appendix, or leave it.
+**`src/` is formatted; the spec appendices are not.** Commit `5428243` ran `forge fmt` over `src/`
+without mirroring the result into the spec, so Appendices A (`Relayer`), B (`Executor`) and D (`Book`)
+no longer match `src/` character for character. The differences change no behaviour: they are line
+wrapping, braces that `src/Executor.sol` adds around one `revert BadSignature(i)`, and the position of
+`RevealWindowClosed` among `Book`'s error declarations. Appendices C and E still match exactly. Treat
+this drift as pre-existing: mention it in the PR body rather than fixing it on a feature branch. Fixing
+it means rewriting Appendices A, B and D in one deliberate commit.
+
+When you edit a `src/` file, keep it `forge fmt`-clean, and in the same commit, write the edited code
+into its appendix as it reads after formatting. The `PostToolUse` hook in `.claude/settings.json` only
+*checks* the file you edited and prints a note; it never rewrites. Format `test/` freely.
 
 ## Test mandate
 
