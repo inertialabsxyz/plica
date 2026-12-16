@@ -753,6 +753,46 @@ what is on the list. The token registry is *not* governed — an id is an index,
    to snapshot each account's buy-token balance and assert the delta covers `limit` — roughly 5,200
    gas per trade, about 10% on top of the L1 leg. That is a real cost for a guard against bugs in
    five lines of code, and I do not have a strong view. Worth deciding rather than defaulting.
+9. **How does `Executor` survive an EEZ upgrade that moves `Book`'s proxy address?** *Open.*
+   `Executor.setL2Caller` derives `Book`'s L1 cross-chain proxy once, through
+   `computeCrossChainProxyAddress`, and stores it as `expectedProxy`. It is admin-only and one-shot.
+   The derivation is CREATE2 over EEZ's `PROXY_INIT_CODE_HASH`, which a ProxyAdmin upgrade can
+   change (§4). If it does, L1 dispatches `settle` from a different address, `settle` reverts
+   `NotProxy`, and nothing can re-arm the guard.
+
+   Funds stay safe, because I9 and I13 do not depend on the proxy address. The cost is the
+   recovery, and it falls on every user:
+   - a new `Executor`, hence a new `Relayer`, which `Executor` constructs, hence every user
+     re-approving;
+   - a new `Book` as well, because `Book` scopes its EIP-712 domain to the L1 `Executor` and
+     derives its dispatch target from it, both as immutables (§5.3). Every outstanding signed
+     intent becomes void.
+
+   This is the rotation gap Appendix B records — "`admin` cannot rotate `Book`" — reached from the
+   other side. There, plica replaces its L2 half. Here, the bridge replaces the address the L2 half
+   speaks through. Both fail at the same one-shot guard, and neither has a recovery that does not
+   end in re-approval.
+
+   Candidate directions, none chosen:
+
+   - **Let `admin` re-arm `expectedProxy`.** It survives both cases, but gives up what the one-shot
+     guard is for. Today no key can change which caller `settle` trusts; afterwards `admin` can, and
+     §4 gains a row. I9 still bounds what a redirected caller can do with users' funds.
+   - **Re-derive the proxy on every call.** `settle` would ask EEZ for
+     `computeCrossChainProxyAddress(book, l2RollupId)` instead of reading storage. It needs no admin
+     power and follows any upgrade, but for the same reason it trusts whatever an upgrade derives,
+     which makes the EEZ upgrade key the authority over `settle`'s caller. It also costs an external
+     call per settlement.
+   - **Recognise the caller through EEZ's registry.** `settle` would check that
+     `authorizedProxies(msg.sender)` names `Book` on `l2RollupId`. That follows proxies at old and
+     new addresses alike, with the same trade-off as re-derivation: EEZ's storage, which an upgrade
+     can rewrite, becomes the authority.
+   - **Rely on upstream's address-continuity policy.** It needs no change to plica, but turns a
+     liveness property of plica into a promise by EEZ's ProxyAdmin owner, which §4 does not
+     otherwise extend to them.
+
+   Unexercised: the Kurtosis devnet deploys EEZ directly, not behind a proxy, and EEZL2 as a
+   genesis predeploy, so no plica test or devnet run has exercised an upgrade.
 
 ## 14. Why a solver would participate
 
