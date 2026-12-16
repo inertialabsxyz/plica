@@ -1,27 +1,24 @@
 # Verifiable batch settlement — protocol specification
 
-Status: **target design. Nothing in this document is implemented.**
+Status: **design of record, under review.** §13 lists what is still open.
 
-> This specifies the system to be **built**, not the system that exists. Every contract, type,
-> storage layout, invariant and parameter below is a proposal under review. The code in
-> `src/settlement/` is an earlier prototype that satisfies almost none of it — different storage
-> layouts, no signature verification, no auction phases, a weaker solvency invariant. Do not read
-> this document as a description of running code, and do not read `src/settlement/` expecting to find
-> it.
+> `src/` is Appendices A–E, extracted; A, B and D differ from it in formatting only. If the code and
+> this document disagree, one of them is wrong. The earlier prototype this header used to point at is
+> not in this repository. The planning documents and the invariant coverage matrix live in the private
+> `plica-planning` repository.
 >
 > The prose is written in the present indicative because that is how specifications read. It is not a
 > claim that anything is built.
 
 **Where to look for what:**
 
-| Question | Document |
+| Question | Where |
 |---|---|
-| What should be built? | **This document** |
-| What exists today, and how does it behave? | `settlement-flow-current.md` |
-| What is the gap, and in what order is it closed? | `settlement-implementation.md` |
-| What will the flows look like once built? | `settlement-flow-target.md` |
-| Why was custody abandoned? | `settlement-design.md` *(superseded, history only)* |
+| What should be built, and why? | **This document** |
+| The contracts | `src/` — Appendices A–E, extracted |
 | The shared types and EIP-712 definition | **Appendix C**, extracted to `src/SettlementTypes.sol` |
+| Does it run on a real EEZ bridge? | `script/README.md` |
+| Invariant coverage, planning | `plica-planning` (private) |
 
 This document is self-contained. It describes the system as designed, not how it got here.
 
@@ -106,6 +103,37 @@ The bridge row is the one that shapes the design. `Executor.settle` is reachable
 attacker could present as that proxy — a flaw in address derivation, a composer bug, a compromise —
 they would call `settle` with a payload of their choosing. Per-intent signatures make that
 unexploitable: the attacker cannot forge a user's signature over terms the user did not sign.
+
+**Two concrete ways the bridge can take liveness away.** Current EEZ (`eez-association/eez-rollup0`
+at `8e8937f2`, core protocol `143d87e`) gives the bridge's operators two levers over settlement.
+Neither moves funds:
+
+- **An upgrade that moves the proxy address.** The reference deployment puts EEZ and EEZL2 behind
+  upgradeable proxies, and "each ProxyAdmin owner can replace its implementation and immutable
+  configuration independently" (`eez-core-protocol/docs/INTEGRATION_BOUNDARIES.md`, "Deployment and
+  proof domains"). Cross-chain proxy addresses are CREATE2 over `PROXY_INIT_CODE_HASH`
+  (`EEZBase.computeCrossChainProxyAddress`). That hash is an immutable of the implementation, and
+  compiler settings and source metadata change it, "including comment-only changes under IPFS
+  metadata". An upgrade that changes it moves `Book`'s L1 proxy. L1 then dispatches `settle` from
+  the new address, which `Executor` rejects with `NotProxy`. Because `setL2Caller` is one-shot,
+  every settlement after that fails. Upstream asks each deployment to "retain an
+  address-continuity policy across upgrades"; nothing in plica can enforce one. See §13, item 9.
+- **The gas the L1 call receives.** `CrossChainProxy.executeOnBehalf(destination, callGas, data)`
+  forwards to `Executor.settle` with at most `callGas`; zero means uncapped. `callGas` is the `gas`
+  field of the `L2ToL1Call` in the execution entry the composer supplies and the proof binds. plica
+  does not choose it, and no contract derives it: EEZL2's `USE_GAS_LEFT` sets only the gas folded
+  into the L2-side call hash, and copying that into the L1 cap "is a builder/node forwarding policy,
+  not an automatic runtime transfer or contract invariant"
+  (`eez-core-protocol/docs/CORE_PROTOCOL_SPEC.md`).
+
+  If the cap is below what `settle` needs, `settle` runs out of gas and reverts. If the L1
+  transaction carries too little gas to honour the cap, EEZ does not dispatch `settle` at all
+  (`EEZBase._hasEnoughCallGas`). Either way the batch fails.
+
+I9 is why neither lever becomes theft. Every pull still needs the user's own signature over the
+exact terms, whoever calls `settle` and with however much gas. I11 still holds on any path that
+returns. Both are failures of liveness, so the bridge row's verdict stands. But the first is
+**permanent** for a deployed `Executor`, and recovering from it costs every user (§13, item 9).
 
 **On what the signature adds.** The intent is already authenticated — `submitIntent` is a transaction
 signed by the user's key, and `msg.sender` on L2 is the user. EIP-712 does not add authentication; it
@@ -794,6 +822,46 @@ what is on the list. The token registry is *not* governed — an id is an index,
    to snapshot each account's buy-token balance and assert the delta covers `limit` — roughly 5,200
    gas per trade, about 10% on top of the L1 leg. That is a real cost for a guard against bugs in
    five lines of code, and I do not have a strong view. Worth deciding rather than defaulting.
+9. **How does `Executor` survive an EEZ upgrade that moves `Book`'s proxy address?** *Open.*
+   `Executor.setL2Caller` derives `Book`'s L1 cross-chain proxy once, through
+   `computeCrossChainProxyAddress`, and stores it as `expectedProxy`. It is admin-only and one-shot.
+   The derivation is CREATE2 over EEZ's `PROXY_INIT_CODE_HASH`, which a ProxyAdmin upgrade can
+   change (§4). If it does, L1 dispatches `settle` from a different address, `settle` reverts
+   `NotProxy`, and nothing can re-arm the guard.
+
+   Funds stay safe, because I9 and I13 do not depend on the proxy address. The cost is the
+   recovery, and it falls on every user:
+   - a new `Executor`, hence a new `Relayer`, which `Executor` constructs, hence every user
+     re-approving;
+   - a new `Book` as well, because `Book` scopes its EIP-712 domain to the L1 `Executor` and
+     derives its dispatch target from it, both as immutables (§5.3). Every outstanding signed
+     intent becomes void.
+
+   This is the rotation gap Appendix B records — "`admin` cannot rotate `Book`" — reached from the
+   other side. There, plica replaces its L2 half. Here, the bridge replaces the address the L2 half
+   speaks through. Both fail at the same one-shot guard, and neither has a recovery that does not
+   end in re-approval.
+
+   Candidate directions, none chosen:
+
+   - **Let `admin` re-arm `expectedProxy`.** It survives both cases, but gives up what the one-shot
+     guard is for. Today no key can change which caller `settle` trusts; afterwards `admin` can, and
+     §4 gains a row. I9 still bounds what a redirected caller can do with users' funds.
+   - **Re-derive the proxy on every call.** `settle` would ask EEZ for
+     `computeCrossChainProxyAddress(book, l2RollupId)` instead of reading storage. It needs no admin
+     power and follows any upgrade, but for the same reason it trusts whatever an upgrade derives,
+     which makes the EEZ upgrade key the authority over `settle`'s caller. It also costs an external
+     call per settlement.
+   - **Recognise the caller through EEZ's registry.** `settle` would check that
+     `authorizedProxies(msg.sender)` names `Book` on `l2RollupId`. That follows proxies at old and
+     new addresses alike, with the same trade-off as re-derivation: EEZ's storage, which an upgrade
+     can rewrite, becomes the authority.
+   - **Rely on upstream's address-continuity policy.** It needs no change to plica, but turns a
+     liveness property of plica into a promise by EEZ's ProxyAdmin owner, which §4 does not
+     otherwise extend to them.
+
+   Unexercised: the Kurtosis devnet deploys EEZ directly, not behind a proxy, and EEZL2 as a
+   genesis predeploy, so no plica test or devnet run has exercised an upgrade.
 
 ## 14. Why a solver would participate
 
@@ -1124,7 +1192,9 @@ contract Executor {
 
 - **`expectedProxy` is storage, not `immutable`.** The derivation needs a call to `IEEZ` after
   deployment, so it cannot be a constructor value. `setL2Caller` is one-shot and admin-only, and the
-  zero-address guard means it cannot be re-armed by a registry returning nothing.
+  zero-address guard means it cannot be re-armed by a registry returning nothing. An EEZ upgrade that
+  changes `PROXY_INIT_CODE_HASH` moves `Book`'s proxy out from under the cached value, which locks
+  `settle` permanently; see §13, item 9.
 - **Before `setL2Caller`, `settle` is locked** — `expectedProxy` is zero and no caller matches. That
   is now deliberate rather than accidental.
 - **`admin` cannot rotate `Book`.** Replacing the L2 half means a new `Executor`, hence a new
