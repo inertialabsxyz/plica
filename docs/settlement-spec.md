@@ -1123,7 +1123,9 @@ contract Executor {
 
 - **`expectedProxy` is storage, not `immutable`.** The derivation needs a call to `IEEZ` after
   deployment, so it cannot be a constructor value. `setL2Caller` is one-shot and admin-only, and the
-  zero-address guard means it cannot be re-armed by a registry returning nothing.
+  zero-address guard means it cannot be re-armed by a registry returning nothing. An EEZ upgrade that
+  changes `PROXY_INIT_CODE_HASH` moves `Book`'s proxy out from under the cached value, which locks
+  `settle` permanently; see §13, item 9.
 - **Before `setL2Caller`, `settle` is locked** — `expectedProxy` is zero and no caller matches. That
   is now deliberate rather than accidental.
 - **`admin` cannot rotate `Book`.** Replacing the L2 half means a new `Executor`, hence a new
