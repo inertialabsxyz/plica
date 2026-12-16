@@ -145,8 +145,7 @@ the silent drop it used to cause does not reproduce: a cross-chain call at a
 stack that is margin, not a requirement.
 
 **Assert on the effect, never on the exit code of a send.** Still true, in a new
-form. §13.4 records that a previous harness captured the exit code and passed
-vacuously. On `8e8937f2` the front returns a hash for a reveal that the composer
+form. A previous harness captured the exit code and passed vacuously. On `8e8937f2` the front returns a hash for a reveal that the composer
 then evicts, and the sender's nonce is never consumed — so a hash proves
 admission and nothing more, and the front's nonce not advancing is the only
 in-flight sign. `run_auction` waits for a fact only the L1 half can produce, the

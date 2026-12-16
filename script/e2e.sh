@@ -28,10 +28,11 @@
 #          reveal before dispatch, so the post-dispatch unwind §13.4 asks about
 #          is not observed here; §13.4 is open.
 #
-# Everything here asserts on the EFFECT, never on the exit code of a send. §13.4
-# records that the previous harness did the opposite and passed vacuously; on
-# this stack a cross-chain transaction can be accepted, return a hash, change L2
-# state and then silently unwind on both chains.
+# Everything here asserts on the EFFECT, never on the exit code of a send. A
+# previous harness did the opposite and passed vacuously. On earlier EEZ a
+# cross-chain transaction could be accepted, return a hash, change L2 state and
+# then silently unwind on both chains; on eez-rollup0 8e8937f2 the front returns
+# a hash for a reveal the composer then evicts. A hash proves admission only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

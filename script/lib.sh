@@ -112,7 +112,7 @@ xsend() {
 # Block until the front's nonce for `who` moves past `want`.
 #
 # This means "the send is no longer in flight" and nothing stronger. It is NOT
-# a "settled on both chains" signal -- §13.4 records a run that asserted the
+# a "settled on both chains" signal -- a run of this harness asserted the
 # moment it moved, read an L1 that had not caught up, and reported six failures
 # for a settlement that had landed. And a reveal the composer evicts never
 # consumes its nonce, so on that path this times out. Wait on an L1 fact.
