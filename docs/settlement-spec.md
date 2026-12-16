@@ -743,7 +743,8 @@ what is on the list. The token registry is *not* governed — an id is an index,
    simulates the L1 leg before composing, sees it revert, and evicts the reveal ("cross-chain call
    revert spans are not supported"); no L2 block includes it. Nothing moves on either chain, and the
    dispatched `settle` call, replayed from `Book`'s L1 proxy, reverts with `BadSignature(0)` — so I9
-   is still the rejection. The harness asserts both, across three consecutive runs.
+   is still the rejection. The harness asserts both; they held in five consecutive runs across two
+   fresh enclaves.
 
    That answers a different question. The eviction is an honest composer's pre-dispatch filter, and
    §4 bounds the bridge's operators by what they *cannot* do; a composer that included the reveal
