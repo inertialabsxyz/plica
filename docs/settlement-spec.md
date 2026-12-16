@@ -677,26 +677,43 @@ what is on the list. The token registry is *not* governed — an id is an index,
 3. **`COMMIT_WINDOW` and batching cadence.** Undesigned. §6 shows lazy opening, where the first
    `commitBid` on an unallocated id opens the auction, as a placeholder. A scheduled cadence would
    replace that and nothing else.
-4. **Atomicity under stress.** *Closed.* `script/e2e.sh unwind` dispatches a settlement L1 must
-   reject and asserts that nothing moved on either chain. Observed on a live devnet:
+4. **Atomicity under stress.** *Open — reopened on eez-rollup0 `8e8937f2`.* When the L1 leg of a
+   dispatched settlement fails, does every L2 write in `revealAndExecute` unwind with it (§9)? This
+   was closed on a devnet observation that no longer reproduces.
 
-   Alice submits a genuine intent for 1,000 USDC and `Book` accepts it. The solver then reveals a
-   batch carrying a signature she made over **999 USDC**. L2 cannot detect the substitution —
-   `submitIntent` verified a signature and discarded it (§5.1), and `_validateAndScore` never reads
-   one, checking only the trade against stored intent state, which matches exactly. So L2 accepted
-   the payload, scored it at 160.0, and dispatched. `Executor._verifyAndPull` re-derived the digest
-   on L1, recovered a different address, and reverted (I9).
+   `script/e2e.sh unwind` builds the case. Alice submits a genuine intent for 1,000 USDC and `Book`
+   accepts it; the solver then reveals a batch carrying a signature she made over **999 USDC**. L2
+   cannot detect the substitution — `submitIntent` verified a signature and discarded it (§5.1), and
+   `_validateAndScore` never reads one. On an earlier EEZ, L2 accepted the payload, scored it at
+   160.0 and dispatched; `Executor._verifyAndPull` reverted on L1 (I9); and every L2 write was
+   observed to unwind — the auction still unsettled, the intent still `Live`, Alice's nonce unspent,
+   every balance where it started.
 
-   Every write unwound with it: the auction was still unsettled, intent 3 still `Live` rather than
-   `Filled`, alice's nonce 2 unspent on L1, and her balance, `Executor`'s and `windfallRecipient`'s
-   all exactly where they started. The intent remained available to any later solver, so the failed
-   attempt cost the solver their gas and nobody else anything (§7.2).
+   On eez-rollup0 `8e8937f2` (core protocol `143d87e`) that path is not observable. The composer
+   simulates the L1 leg before composing, sees it revert, and evicts the reveal ("cross-chain call
+   revert spans are not supported"); no L2 block includes it. Nothing moves on either chain, and the
+   dispatched `settle` call, replayed from `Book`'s L1 proxy, reverts with `BadSignature(0)` — so I9
+   is still the rejection. The harness asserts both, across three consecutive runs.
 
-   Two notes from the run. The nonce is written *before* the signature check in `_verifyAndPull`, so
-   it is the revert rather than the ordering that leaves it unspent — worth knowing if that ordering
-   is ever changed. And the cross-chain front's nonce did **not** advance within 150s on the failing
-   path, while the assertions passed regardless: the front's nonce is a "no longer in flight" signal
-   and reveals nothing about the outcome, which is why every assertion here reads a chain fact.
+   That answers a different question. The eviction is an honest composer's pre-dispatch filter, and
+   §4 bounds the bridge's operators by what they *cannot* do; a composer that included the reveal
+   anyway is exactly the case left unobserved. Open:
+
+   - whether a reverting L1 leg that *is* included unwinds the L2 writes or makes the batch
+     unprovable on current EEZ — a protocol question, answered from `eez-core-protocol` rather than
+     from this harness;
+   - a leg that simulates cleanly and reverts only at L1 execution — the `route` phase's pool moving
+     between composition and inclusion — which the eviction cannot catch and the harness does not
+     construct.
+
+   Funds are not at stake in either case: I9 and I11 hold on L1 whatever the composer does. What is
+   at stake is L2 state — an intent `Filled`, an auction `settled` — that disagrees with L1.
+
+   Two notes from the runs. The nonce is written *before* the signature check in `_verifyAndPull`,
+   so it is the revert rather than the ordering that leaves it unspent — worth knowing if that
+   ordering is ever changed. And the cross-chain front returns a hash for the evicted reveal and the
+   solver's nonce never advances: the hash proves admission and nothing more, which is why every
+   assertion here reads a chain fact.
 
 5. **Does direct A↔B matching matter?** §8 forbids a trade without a numeraire leg. If direct
    matching is a product requirement, the rule becomes a reference-price oracle and needs its own
