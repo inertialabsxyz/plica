@@ -5,8 +5,13 @@ cross-chain dispatch, a real Uniswap V2 pool. `forge test` proves the invariants
 against a mocked bridge; this proves the protocol runs on the bridge it was
 designed for.
 
+Last validated against `eez-association/eez-rollup0` at `8e8937f2` (core protocol
+`143d87e`). Pin that commit rather than tracking `main`, which moves daily.
+
 ```sh
-cd eez-rollup0 && bash testing/kurtosis/start.sh testing/kurtosis/ci-args.yaml
+cd eez-rollup0 && git checkout 8e8937f2 && git submodule update --init --recursive
+sed 's/enable_explorers: true/enable_explorers: false/' testing/kurtosis/ci-args.yaml > /tmp/eez-dev-args.yaml
+KURTOSIS_ENCLAVE=eez-dev bash testing/kurtosis/start.sh /tmp/eez-dev-args.yaml
 
 cd plica
 npm install                   # prebuilt Uniswap V2 artefacts, devnet-only
@@ -14,6 +19,17 @@ bash script/install-l1.sh     # tokens, Uniswap venue, Executor (+Relayer)
 bash script/install-l2.sh     # TokenRegistry, Book, both cross-chain proxies
 bash script/e2e.sh all        # cow | route | unwind | all
 ```
+
+The explorers are off because, with the default `ci-args.yaml`, startup fails at
+its last step: Blockscout's `smart-contract-verifier:latest` cannot parse a Vyper
+version string (`0.5.0b1`) and never opens its port. Every EEZ service is up by
+then, so the harness would run, but `start.sh` exits non-zero.
+
+Before trusting any failure, check that the L2 safe head is advancing (`cast block
+safe --field number --rpc-url $L2_RPC`). On `8e8937f2` the L1 block builder,
+rbuilder, still dies with `InconsistentProofs` after a couple of hours. After that
+every L1 block is empty, the safe head freezes, and every settlement fails in a
+way that looks like plica's fault. The only fix is a fresh enclave.
 
 Addresses land in `script/deployments.env`, which is generated and gitignored.
 Each installer is a fresh deployment, not an upgrade: `Executor.setL2Caller` is
@@ -40,23 +56,30 @@ its opening balance of both tokens, and 0.044519656628329394 WETH of residue —
 the Uniswap fee, which nobody in the batch has a claim on — is swept to
 `windfallRecipient`, where the solver cannot reach it (I17).
 
-**`unwind`** — a settlement L1 must reject, dispatched anyway. Alice submits a
-genuine intent to sell 1,000 USDC and `Book` accepts it; the solver then reveals
-a batch carrying a signature she made over **999 USDC**.
+**`unwind`** — a settlement L1 must reject. Alice submits a genuine intent to
+sell 1,000 USDC and `Book` accepts it; the solver then reveals a batch carrying a
+signature she made over **999 USDC**.
 
-L2 cannot catch that, and the phase is built to prove it rather than assume it.
-`submitIntent` verified a signature and then discarded it — storing 65 bytes per
-intent would cost three more slots and break the two-slot layout in §5.1 — and
-`_validateAndScore` never reads one, checking only the trade against stored
-intent state, which matches exactly. So L2 accepts the forged payload, scores it,
-and dispatches. That is precisely what a fully compromised L2 gets to do (§4).
+L2 cannot catch that. `submitIntent` verified a signature and then discarded it —
+storing 65 bytes per intent would cost three more slots and break the two-slot
+layout in §5.1 — and `_validateAndScore` never reads one, checking only the trade
+against stored intent state, which matches exactly. Only `Executor._verifyAndPull`
+re-deriving the digest on L1 stands in the way (I9).
 
-`Executor._verifyAndPull` re-derives the digest on L1, recovers a different
-address, and reverts (I9). Everything unwinds with it: the auction is still
-unsettled, the intent still `LIVE` rather than `FILLED`, Alice's nonce unspent on
-L1, and her balance, `Executor`'s and `windfallRecipient`'s all exactly where
-they started. The intent survives for a later solver, so the attempt cost the
-solver their gas and nobody else anything (§7.2). This is §13.4, closed.
+The phase asserts that nothing moved — the auction still unsettled, the intent
+still `LIVE`, Alice's nonce unspent on L1, and her balance, `Executor`'s and
+`windfallRecipient`'s all where they started — and then the cause: replayed from
+Book's L1 proxy, the payload reverts with `BadSignature(0)`.
+
+**What it does not show on eez-rollup0 `8e8937f2`.** The reveal is never
+dispatched. The composer simulates the L1 leg, sees it revert, and evicts the
+transaction ("cross-chain call revert spans are not supported") before any L2
+block includes it; the front returned a hash, but there is no receipt. So L2
+never scores the payload and there is nothing to unwind. That is an honest
+composer's filter, not a protocol guarantee, and §4 does not let the design rely
+on an honest operator — so the post-dispatch unwind this phase was built to
+observe is unobserved, and §13.4 is open. The phase asserts the eviction, so it
+fails loudly if the stack ever starts dispatching reverting legs.
 
 Two things worth knowing if you touch this phase. Alice must be *funded* for it
 to mean anything — `_verifyAndPull` checks every signature before it pulls, so a
@@ -81,42 +104,64 @@ a proposal. §13.2 asks who the real recipient should be and is still open.
 `COMMIT_WINDOW` and `REVEAL_WINDOW` are read off the contract, never set by the
 harness. At the current 60s placeholders a settlement has to commit, wait out the
 commit phase, and land a cross-chain dispatch inside the following 60s. It does
-— the Sync cadence is roughly 12s — but the margin is the reveal window's, not a
-designed one. See §13.3.
+— the Sync cadence is roughly 12s, and on `8e8937f2` the `cow` and `route`
+reveals were mined 20s and 8s after `T_C` — but the margin is the reveal
+window's, not a designed one. See §13.3.
+
+Upstream `ba298c17` puts L1 timestamps on a 5s grid, which reads as if it should
+move that margin. It does not apply here: the grid belongs to the embedded
+dev-miner L1 (`EEZ_L1_CHAIN=testing`), and the Kurtosis topology runs a real
+reth + lighthouse L1 (`EEZ_L1_CHAIN=devnet`) at 12s slots. Whether a production
+L1 cadence changes the margin is part of §13.3 and is not answered here.
 
 ## Things that cost hours, in the order they will cost them
 
 `eez-ticket-sales/docs/eez-gotchas.md` is the long version. These are the ones
 this harness is shaped by.
 
-**The reveal must go to the cross-chain front, not to the L2 RPC.** A transaction
-sent to `L2_RPC` lands in an ordinary live block, where the L1 proxy rejects it
-with `ExecutionNotInCurrentBlock`. Only `revealAndExecute` needs this;
-`submitIntent` and `commitBid` emit no L1 call and go to the RPC.
+Each note says what was observed on eez-rollup0 `8e8937f2`, because three of the
+five EEZ-specific ones that shaped this harness no longer reproduce there.
 
-**The front owns its own nonce, and a cross-chain transaction reserves two.**
-`eth_getTransactionCount` on `L2_RPC` returns a value the front rejects as an
-underpriced replacement. Read it from the front. `front_nonce` in `lib.sh`.
+**The reveal must go to the cross-chain front, not to the L2 RPC.** Still true. A
+cross-chain call sent to `L2_RPC` is admitted to the ordinary pool, mined in a
+live block, and reverts inside `EEZL2` on L2 with `ExecutionNotInCurrentBlock()`:
+status 0, gas spent, nothing dispatched. Upstream `4095bbb4` makes the pool
+refuse a transaction the composer already holds; it does not redirect a fresh
+one. Only `revealAndExecute` needs the front; `submitIntent` and `commitBid` emit
+no L1 call and go to the RPC.
 
-**`cast gas-price` returns single-digit wei here.** Paired with
-`--priority-gas-price 1` the effective tip after base fee is zero, so the front
-accepts the transaction and then drops it, silently. `l2_gas_price` bids
-`max(4× suggested, 1 gwei)` with a 10% tip.
+**Nonces: one per cross-chain transaction.** The harness was built around a front
+that reserved two nonces per cross-chain transaction and an `L2_RPC` whose
+`eth_getTransactionCount` the front rejected. On `8e8937f2` neither reproduces:
+each cross-chain transaction consumes one nonce, and the front and `L2_RPC`
+reported the same pending nonce before, during and after flight. `front_nonce`
+in `lib.sh` still reads from the front, which costs nothing and stays right if
+the two diverge again.
 
-**Assert on the effect, never on the exit code of a send.** §13.4 records that
-the previous harness captured the exit code and passed vacuously. A cross-chain
-transaction here can be accepted, return a hash, change L2 state, and then unwind
-on both chains. Worse for a test author: the front's nonce advancing is *not* a
-"visible on L1" signal. The first run of this harness trusted it, read an L1 that
-had not caught up, and reported six failures for a settlement that had landed
-perfectly one block later. `run_auction` now waits for a fact only the L1 half
-can produce — the nonce its pull consumed — before asserting anything.
+**`cast gas-price` returns single-digit wei here** — 7 wei on `8e8937f2` — but
+the silent drop it used to cause does not reproduce: a cross-chain call at a
+7 wei fee cap and a 1 wei tip, an effective tip of zero, landed in 12 s.
+`l2_gas_price` still bids `max(4× suggested, 1 gwei)` with a 10% tip. On this
+stack that is margin, not a requirement.
 
-**The first outbound call through a fresh proxy can roll back silently**, and a
-later call retroactively settles it. `settle_with_retry` re-commits the same
-payload against a fresh auction; a rolled-back reveal leaves the intents `LIVE`,
-because `submitIntent` is an ordinary L2 transaction that does not unwind with
-the dispatch.
+**Assert on the effect, never on the exit code of a send.** Still true, in a new
+form. A previous harness captured the exit code and passed vacuously. On `8e8937f2` the front returns a hash for a reveal that the composer
+then evicts, and the sender's nonce is never consumed — so a hash proves
+admission and nothing more, and the front's nonce not advancing is the only
+in-flight sign. `run_auction` waits for a fact only the L1 half can produce, the
+nonce its pull consumed, before asserting anything; on the `unwind` path it
+asserts on the receipt and the L1 revert reason instead.
+
+**The first outbound call through a fresh proxy no longer rolls back.** On
+earlier EEZ it could execute, appear on L2, and then silently roll back on both
+chains, and `e2e.sh` carried a `settle_with_retry` wrapper for it. On `8e8937f2`
+it did not happen once in five full runs, three on one fresh enclave and two on
+another. Each run deployed a new `Book` and `Executor`, so every `cow` reveal was
+the first call through a new proxy, and no retry fired in any of the 15 phases.
+The wrapper is gone. If a reveal does not settle, `run_auction` now fails at once
+rather than spending three more commit windows. Upstream `344589cf` (#255), which
+stops valid cross-chain transactions being evicted after a dropped bundle, is the
+likely fix, but that is not established.
 
 **Shell arithmetic is 64-bit.** An 18-decimal 2,000-token leg is 2e21 and `$(( ))`
 wraps it into a plausible wrong number — the first run expected a balance of

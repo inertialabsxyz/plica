@@ -97,8 +97,8 @@ only the tests demonstrate that.
 ### Against a live devnet
 
 Everything below needs a running EEZ network. That comes from
-**[eez-rollup0](https://github.com/inertialabsxyz/eez-rollup0)**, whose
-[`testing/kurtosis/README.md`](https://github.com/inertialabsxyz/eez-rollup0/blob/main/testing/kurtosis/README.md)
+**[eez-rollup0](https://github.com/eez-association/eez-rollup0)**, whose
+[`testing/kurtosis/README.md`](https://github.com/eez-association/eez-rollup0/blob/8e8937f2/testing/kurtosis/README.md)
 is the authoritative guide — it covers the topology, the funded development accounts, the block
 explorers, generating cross-chain traffic, and capturing diagnostics. Read it rather than relying on
 the summary here.
@@ -108,11 +108,14 @@ The short version. You need Docker, the [Kurtosis CLI](https://docs.kurtosis.com
 (`jq`, `curl`, `openssl`, GNU `timeout`). Then, from an `eez-rollup0` checkout:
 
 ```sh
+git checkout 8e8937f2            # the commit the harness was last validated on
 git submodule update --init --recursive eez-core-protocol
 kurtosis engine start
 
 export KURTOSIS_ENCLAVE=eez-dev
-export KURTOSIS_ARGS_FILE="$PWD/testing/kurtosis/ci-args.yaml"
+# Explorers off: on 8e8937f2 Blockscout's verifier fails at startup (script/README.md).
+sed 's/enable_explorers: true/enable_explorers: false/' testing/kurtosis/ci-args.yaml > /tmp/eez-dev-args.yaml
+export KURTOSIS_ARGS_FILE=/tmp/eez-dev-args.yaml
 bash testing/kurtosis/start.sh "$KURTOSIS_ARGS_FILE"
 ```
 
@@ -170,11 +173,11 @@ One more worth knowing before reading the code:
   requirement is undecided; making it one turns the rule into a reference-price oracle and needs its
   own security review.
 
-§13.4 — whether a *failing* L1 leg unwinds the L2 writes — is **closed**. `script/e2e.sh unwind`
-dispatches a settlement carrying a signature over different terms than the trade it accompanies. L2
-cannot detect that and accepts it; L1 re-derives the digest, rejects it (I9), and every L2 write
-unwinds with it. Observed on a live devnet: auction unsettled, intent still `Live`, nonce unspent,
-every balance untouched.
+§13.4 — whether a *failing* L1 leg unwinds the L2 writes — is **open** again. `script/e2e.sh unwind`
+reveals a settlement carrying a signature over different terms than the trade it accompanies. L2
+cannot detect that; L1 re-derives the digest and rejects it (I9). On an earlier EEZ, L2 dispatched it
+and every L2 write was observed to unwind. On eez-rollup0 `8e8937f2` the composer evicts the reveal
+before dispatch, so nothing moves on either chain, but the post-dispatch unwind is no longer observed.
 
 ## Licence
 

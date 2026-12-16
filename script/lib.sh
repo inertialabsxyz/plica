@@ -1,8 +1,8 @@
 # Shared helpers for the devnet harness. Source after script/dev.env.
 #
-# Everything here exists because of a specific way this stack fails silently.
-# The failures are catalogued in eez-ticket-sales/docs/eez-gotchas.md; the
-# numbered references below point at it.
+# Everything here exists because of a specific way this stack failed silently.
+# The failures are catalogued in eez-ticket-sales/docs/eez-gotchas.md, and
+# script/README.md says which still reproduce on the pinned upstream.
 
 DEPLOYMENTS="${DEPLOYMENTS:-script/deployments.env}"
 
@@ -63,10 +63,11 @@ require_env() {
 # Cross-chain sending
 # ---------------------------------------------------------------------------
 
-# The front maintains its own nonce reservation, invisible to
-# eth_getTransactionCount on the plain L2 RPC, and a cross-chain transaction
-# reserves TWO of them. Reading the nonce from L2_RPC produces a value the front
-# rejects as an underpriced replacement. (gotcha 4)
+# Read the sender's nonce from the front. On earlier EEZ the front kept its own
+# reservation, two nonces per cross-chain transaction, invisible to L2_RPC. On
+# eez-rollup0 8e8937f2 a cross-chain transaction consumes one nonce and the two
+# endpoints agree, before, during and after flight; reading from the front is
+# kept because it is free and stays right if they diverge again.
 front_nonce() {
     local who="$1"
     curl -s --max-time 10 -X POST "$L2_FRONT" -H 'Content-Type: application/json' \
@@ -74,9 +75,10 @@ front_nonce() {
         | jq -r '.result // empty' | xargs -r cast to-dec 2>/dev/null || echo ""
 }
 
-# `cast gas-price` returns single-digit wei on this L2. Paired with a tip of 1,
-# the effective priority after base fee is zero, so the front accepts the
-# transaction and then quietly drops it. Bid far above the pool. (gotcha 5)
+# `cast gas-price` returns single-digit wei on this L2. On earlier EEZ a tip of
+# 1 -- an effective priority of zero after base fee -- was accepted by the front
+# and then quietly dropped. On eez-rollup0 8e8937f2 such a transaction lands, so
+# bidding far above the pool is margin rather than a requirement.
 l2_gas_price() {
     local gp
     gp=$(cast gas-price --rpc-url "$L2_RPC")
@@ -109,12 +111,11 @@ xsend() {
 
 # Block until the front's nonce for `who` moves past `want`.
 #
-# This means "the send is no longer in flight" and nothing stronger. The nonce
-# moves on the front's own reservation schedule, ahead of the L1 state becoming
-# readable, so it is NOT a "settled on both chains" signal -- §13.4 records a run
-# that asserted the moment it moved, read an L1 that had not caught up, and
-# reported six failures for a settlement that had landed. Wait on an L1 fact.
-# (gotcha 4)
+# This means "the send is no longer in flight" and nothing stronger. It is NOT
+# a "settled on both chains" signal -- a run of this harness asserted the
+# moment it moved, read an L1 that had not caught up, and reported six failures
+# for a settlement that had landed. And a reveal the composer evicts never
+# consumes its nonce, so on that path this times out. Wait on an L1 fact.
 wait_settled() {
     local who="$1" want="$2" timeout="${3:-120}" i n
     for i in $(seq 1 "$timeout"); do

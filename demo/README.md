@@ -174,16 +174,19 @@ explains the same symptom, and the batches-of-ten test that seemed to confirm it
 merely ran during a healthy window. The batching is cheap and harmless, so it
 stays; the reasoning behind it should not be trusted.
 
-**Assert on the effect, never on the send.** A cross-chain transaction here can
-be accepted, return a hash, change L2 state and then unwind on both chains. The
+**Assert on the effect, never on the send.** On earlier EEZ a cross-chain
+transaction could be accepted, return a hash, change L2 state and then unwind on
+both chains; on eez-rollup0 `8e8937f2` the front returns a hash for a reveal the
+composer then evicts, and no block ever includes it. The
 front's nonce advances ahead of L1 being readable, so it is a "no longer in
 flight" signal and nothing stronger.
 
-**One cross-chain reveal per solver at a time.** The front reserves *two* nonces
-per cross-chain transaction and does not advance them until the call has settled
-on both chains. A solver that wins two auctions and reveals both at once reads
-the same nonce twice; the second comes back `replacement underpriced`, which
-reads exactly like a reverted reveal even though it was never sent.
+**One cross-chain reveal per solver at a time.** A held cross-chain transaction
+does not count towards the pending nonce until it has been composed (observed on
+eez-rollup0 `8e8937f2`, where each consumes one nonce; earlier EEZ reserved two).
+A solver that wins two auctions and reveals both at once reads the same nonce
+twice, and the second collides with the first, which reads exactly like a
+reverted reveal even though it was never sent.
 
 **Scan intents incrementally.** Intents are append-only and their terms never
 change, so re-reading every log from block 0 each round is pure waste — and it

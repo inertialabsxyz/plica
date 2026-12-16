@@ -23,8 +23,17 @@ L1="--rpc-url $L1_RPC --private-key $DEPLOYER_KEY"
 step "Preflight"
 info "L1 $L1_RPC  chain $L1_CHAIN_ID  block $(cast block-number --rpc-url "$L1_RPC")"
 info "L2 $L2_RPC  chain $L2_CHAIN_ID  block $(cast block-number --rpc-url "$L2_RPC")"
-[ "$(cast code "$EEZ_REGISTRY_ADDRESS" --rpc-url "$L1_RPC")" != "0x" ] \
-    || die "no EEZ registry at $EEZ_REGISTRY_ADDRESS on L1 -- is this the right enclave?"
+# Code at the address is not enough: any contract passes that, and a wrong one
+# surfaces much later as `NotProxy` on every settlement. Ask it the one question
+# Executor will ask, and require an answer.
+PROBE=$(cast call "$EEZ_REGISTRY_ADDRESS" 'computeCrossChainProxyAddress(address,uint64)(address)' \
+    "$DEPLOYER" "$EEZ_ROLLUP_ID" --rpc-url "$L1_RPC" 2>/dev/null || true)
+case "$PROBE" in
+    0x0000000000000000000000000000000000000000) false ;;
+    0x[0-9a-fA-F]*) true ;;
+    *) false ;;
+esac || die "$EEZ_REGISTRY_ADDRESS on L1 does not answer computeCrossChainProxyAddress -- not an EEZ registry"
+info "EEZ registry $EEZ_REGISTRY_ADDRESS (probe proxy $PROBE)"
 
 step "Tokens"
 # `Tok` is the fixture's minimal ERC-20: the whole supply is minted to the

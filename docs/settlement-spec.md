@@ -640,10 +640,62 @@ that cost is unmeasured. **It is measured before it is built** — and the doubl
 measurement more urgent than it was, since anchoring cost scales with exactly the bytes that just
 grew.
 
-Cross-chain dispatch is roughly 61.5k and flat regardless of L1 work, so the L1 leg is not billed into
-the L2 transaction. **That figure is provisional**: every reading came from an execution that later
-rolled back, because the harness stored `gasleft()`-derived values, which never commit on EEZ. See
-`eez-gotchas.md`.
+**Cross-chain dispatch, measured** on eez-rollup0 `8e8937f2` (core protocol `143d87e`), from the
+call traces of committed transactions (`debug_traceTransaction` on the mined L2 reveal and on the L1
+`postBatch` that executed it), not from `gasleft()`. An earlier ~61.5k figure was provisional because
+every reading came from an execution that later rolled back.
+
+| | Gas, measured |
+|---|---|
+| L2: `Book` → `Executor`'s proxy → `EEZL2`, 2-trade payload (1,252 B) | **67,738** |
+| L2: same frame, 1 trade + 2 interactions (1,508 B) | **70,043** |
+| L2: same frame, fitted over 16 / 64 / 128 trades | **~60,800 + ~3,450 per trade** |
+| L1: EEZ execution entry + proxy `executeOnBehalf`, around `settle`, 2 trades | **29,070** |
+| L1: the same, 1 trade + 2 interactions | **29,330** |
+
+The L2 frame does not depend on L1 work, so the L1 leg is still not billed into the L2 transaction.
+But it is **not flat in payload size**: it scales at roughly 9 gas per payload byte, which is 384 B
+per trade. On this devnet the L1 call into `settle` ran uncapped: the entry's `L2ToL1Call.gas` was 0,
+and the proxy forwarded all available gas. That cap is composer-supplied and separate from the
+`callGas` folded into the L2-side call hash, which this deployment's node requires to be 0
+(`USE_GAS_LEFT` off).
+
+**Batch-size ceiling, estimated.** Two transactions must fit under EIP-7825's per-transaction cap of
+16,777,216, which upstream `7d7da432` (#202) enforces at the cross-chain front and in the composer:
+
+- the L2 reveal, by its declared gas;
+- the L1 `postBatch` that executes `settle`, which the poster submits with exactly that limit and
+  shares with every other entry in the same Sync slot.
+
+Measured on the devnet with coincidence-of-wants batches of 16, 64 and 128 trades. All three
+settled, and each figure is the gas a committed transaction used:
+
+| Trades | L2 reveal | L1 `settle` | L1 `postBatch` |
+|---|---|---|---|
+| 16 | 662,652 | 532,779 | 814,012 |
+| 64 | 2,284,592 | 1,824,646 | 2,588,803 |
+| 64 + one interaction | 2,291,681 | 1,866,274 | 2,638,245 |
+| 128 | 4,475,662 | 3,557,343 | 5,023,361 |
+
+Those batches reuse two accounts, so their L1 per-trade cost (~27,000) is a warm-account floor. The
+ceilings below replace it with the per-trade `settle` figures measured above for distinct accounts.
+Everything else in the `postBatch` adds ~9,400 per trade: the payload appears roughly three times
+in its calldata, at 1,184 B per trade. The fit is quadratic through the three points: per-trade
+cost rises slightly with batch size, from memory expansion.
+
+| Binding transaction | Ceiling, estimated |
+|---|---|
+| L2 reveal | ~470 trades |
+| L1 `postBatch`, returning users | **~275 trades** |
+| L1 `postBatch`, each user's first trade | ~215 trades |
+| L1 `postBatch`, users new to the buy token | **~175 trades** |
+
+L1 binds. One interaction costs 7,089 on L2 and 49,442 in the `postBatch` (a zero `approve`), which
+moves either ceiling by less than one trade; a real route costs more. These are ceilings for a
+settlement that has its `postBatch` to itself. Other cross-chain traffic in the same Sync slot lowers
+them, and nothing in `Book` bounds the trade count. A batch above the L2 ceiling is evicted at the
+front. One above the L1 ceiling cannot be executed. Neither is reverted by plica. The harness
+declares 8,000,000 gas for a reveal, which by itself caps it at ~229 trades.
 
 ## 12. Parameters and governance
 
@@ -677,26 +729,44 @@ what is on the list. The token registry is *not* governed — an id is an index,
 3. **`COMMIT_WINDOW` and batching cadence.** Undesigned. §6 shows lazy opening, where the first
    `commitBid` on an unallocated id opens the auction, as a placeholder. A scheduled cadence would
    replace that and nothing else.
-4. **Atomicity under stress.** *Closed.* `script/e2e.sh unwind` dispatches a settlement L1 must
-   reject and asserts that nothing moved on either chain. Observed on a live devnet:
+4. **Atomicity under stress.** *Open — reopened on eez-rollup0 `8e8937f2`.* When the L1 leg of a
+   dispatched settlement fails, does every L2 write in `revealAndExecute` unwind with it (§9)? This
+   was closed on a devnet observation that no longer reproduces.
 
-   Alice submits a genuine intent for 1,000 USDC and `Book` accepts it. The solver then reveals a
-   batch carrying a signature she made over **999 USDC**. L2 cannot detect the substitution —
-   `submitIntent` verified a signature and discarded it (§5.1), and `_validateAndScore` never reads
-   one, checking only the trade against stored intent state, which matches exactly. So L2 accepted
-   the payload, scored it at 160.0, and dispatched. `Executor._verifyAndPull` re-derived the digest
-   on L1, recovered a different address, and reverted (I9).
+   `script/e2e.sh unwind` builds the case. Alice submits a genuine intent for 1,000 USDC and `Book`
+   accepts it; the solver then reveals a batch carrying a signature she made over **999 USDC**. L2
+   cannot detect the substitution — `submitIntent` verified a signature and discarded it (§5.1), and
+   `_validateAndScore` never reads one. On an earlier EEZ, L2 accepted the payload, scored it at
+   160.0 and dispatched; `Executor._verifyAndPull` reverted on L1 (I9); and every L2 write was
+   observed to unwind — the auction still unsettled, the intent still `Live`, Alice's nonce unspent,
+   every balance where it started.
 
-   Every write unwound with it: the auction was still unsettled, intent 3 still `Live` rather than
-   `Filled`, alice's nonce 2 unspent on L1, and her balance, `Executor`'s and `windfallRecipient`'s
-   all exactly where they started. The intent remained available to any later solver, so the failed
-   attempt cost the solver their gas and nobody else anything (§7.2).
+   On eez-rollup0 `8e8937f2` (core protocol `143d87e`) that path is not observable. The composer
+   simulates the L1 leg before composing, sees it revert, and evicts the reveal ("cross-chain call
+   revert spans are not supported"); no L2 block includes it. Nothing moves on either chain, and the
+   dispatched `settle` call, replayed from `Book`'s L1 proxy, reverts with `BadSignature(0)` — so I9
+   is still the rejection. The harness asserts both; they held in five consecutive runs across two
+   fresh enclaves.
 
-   Two notes from the run. The nonce is written *before* the signature check in `_verifyAndPull`, so
-   it is the revert rather than the ordering that leaves it unspent — worth knowing if that ordering
-   is ever changed. And the cross-chain front's nonce did **not** advance within 150s on the failing
-   path, while the assertions passed regardless: the front's nonce is a "no longer in flight" signal
-   and reveals nothing about the outcome, which is why every assertion here reads a chain fact.
+   That answers a different question. The eviction is an honest composer's pre-dispatch filter, and
+   §4 bounds the bridge's operators by what they *cannot* do; a composer that included the reveal
+   anyway is exactly the case left unobserved. Open:
+
+   - whether a reverting L1 leg that *is* included unwinds the L2 writes or makes the batch
+     unprovable on current EEZ — a protocol question, answered from `eez-core-protocol` rather than
+     from this harness;
+   - a leg that simulates cleanly and reverts only at L1 execution — the `route` phase's pool moving
+     between composition and inclusion — which the eviction cannot catch and the harness does not
+     construct.
+
+   Funds are not at stake in either case: I9 and I11 hold on L1 whatever the composer does. What is
+   at stake is L2 state — an intent `Filled`, an auction `settled` — that disagrees with L1.
+
+   Two notes from the runs. The nonce is written *before* the signature check in `_verifyAndPull`,
+   so it is the revert rather than the ordering that leaves it unspent — worth knowing if that
+   ordering is ever changed. And the cross-chain front returns a hash for the evicted reveal and the
+   solver's nonce never advances: the hash proves admission and nothing more, which is why every
+   assertion here reads a chain fact.
 
 5. **Does direct A↔B matching matter?** §8 forbids a trade without a numeraire leg. If direct
    matching is a product requirement, the rule becomes a reference-price oracle and needs its own
